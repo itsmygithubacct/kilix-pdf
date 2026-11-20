@@ -1,0 +1,18 @@
+Source: kilix-pdf
+Section: graphics
+Priority: optional
+Maintainer: itsmygithubacct <itsmygithubacct@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), pkgconf, libpoppler-glib-dev, libcairo2-dev, libglib2.0-dev, zlib1g-dev
+Standards-Version: 4.7.2
+Homepage: https://github.com/itsmygithubacct/kilix-pdf
+Vcs-Git: https://github.com/itsmygithubacct/kilix-pdf.git
+Vcs-Browser: https://github.com/itsmygithubacct/kilix-pdf
+Rules-Requires-Root: no
+
+Package: kilix-pdf
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: PDF viewer
+ kilix-pdf opens a PDF in its own viewer. This package installs
+ kilix-pdf-viewer and kilix-pdf-core under /usr/bin.
+ The core reports its version with --probe.

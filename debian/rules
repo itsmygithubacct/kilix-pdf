@@ -1,0 +1,18 @@
+#!/usr/bin/make -f
+# make native builds kilix-pdf-core. make install puts that binary and the
+# wrapper under PREFIX. The package uses /usr. A developer install still
+# defaults to /usr/local.
+
+%:
+	dh $@
+
+override_dh_auto_build:
+	$(MAKE) native
+
+override_dh_auto_test:
+	$(MAKE) test
+
+override_dh_auto_install:
+	$(MAKE) install PREFIX=/usr DESTDIR=$(CURDIR)/debian/kilix-pdf
+	test -x debian/kilix-pdf/usr/bin/kilix-pdf-core
+	test -x debian/kilix-pdf/usr/bin/kilix-pdf-viewer

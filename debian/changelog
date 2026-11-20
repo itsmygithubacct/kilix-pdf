@@ -1,0 +1,6 @@
+kilix-pdf (0.1.0+packaging1) UNRELEASED; urgency=medium
+
+  * Install kilix-pdf-viewer and kilix-pdf-core under /usr/bin.
+    Developer installs still default to /usr/local.
+
+ -- itsmygithubacct <itsmygithubacct@users.noreply.github.com>  Fri, 20 Nov 2026 07:07:03 +0000
