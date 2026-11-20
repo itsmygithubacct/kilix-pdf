@@ -1,0 +1,5 @@
+#!/bin/sh
+# Debian builds pass -Werror=unused-result. The pinned session library
+# casts write() to void, and its own makefile adds -Werror. Keep that
+# one warning from failing the package build.
+exec /usr/bin/cc "$@" -Wno-error=unused-result
