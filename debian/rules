@@ -3,6 +3,8 @@
 # wrapper under PREFIX. The package uses /usr. A developer install still
 # defaults to /usr/local.
 
+export DEB_BUILD_OPTIONS := noautodbgsym
+
 %:
 	dh $@
 
