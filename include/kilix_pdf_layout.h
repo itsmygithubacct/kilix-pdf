@@ -20,6 +20,9 @@ typedef struct kilix_pdf_layout {
     int margin;
     int scroll_y;
     kilix_pdf_fit_mode mode;
+    /* Show two pages side by side. On by default; fit width always shows
+     * one page, whatever this says. */
+    bool two_page;
 } kilix_pdf_layout;
 
 void kilix_pdf_layout_init(kilix_pdf_layout *layout);
@@ -32,6 +35,8 @@ bool kilix_pdf_layout_set_page(kilix_pdf_layout *layout,
 void kilix_pdf_layout_set_mode(kilix_pdf_layout *layout,
                                kilix_pdf_fit_mode mode);
 bool kilix_pdf_layout_zoom(kilix_pdf_layout *layout, double factor);
+int kilix_pdf_layout_columns(const kilix_pdf_layout *layout);
+int kilix_pdf_layout_spread_width(const kilix_pdf_layout *layout);
 double kilix_pdf_layout_scale(const kilix_pdf_layout *layout);
 int kilix_pdf_layout_page_width(const kilix_pdf_layout *layout);
 int kilix_pdf_layout_page_height(const kilix_pdf_layout *layout);

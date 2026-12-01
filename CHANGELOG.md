@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Two pages side by side by default, unless fitting the width. `t` toggles
+  the spread and `--single-page` starts with one page; paging moves by the
+  pages shown.
 - `--page N` opens a document on page N; `--save-page PATH` records the page
   you quit on, for libraries that resume reading. The Evince fallback opens
   at the same page.

@@ -32,6 +32,8 @@ typedef struct pdf_viewer {
     PopplerDocument *document;
     PopplerPage *page;
     cairo_surface_t *page_surface;
+    /* The page to the right of page_index in a two-page spread, or NULL. */
+    cairo_surface_t *right_surface;
     cairo_surface_t *frame_surface;
     uint8_t *frame_rgba;
     size_t frame_rgba_capacity;
@@ -207,6 +209,24 @@ static bool rasterize_current_page(pdf_viewer *viewer)
     if (viewer->page_surface != NULL)
         cairo_surface_destroy(viewer->page_surface);
     viewer->page_surface = surface;
+    if (viewer->right_surface != NULL) {
+        cairo_surface_destroy(viewer->right_surface);
+        viewer->right_surface = NULL;
+    }
+    if (kilix_pdf_layout_columns(&viewer->layout) == 2 &&
+        viewer->page_index + 1 < viewer->page_count) {
+        PopplerPage *right = poppler_document_get_page(
+            viewer->document, viewer->page_index + 1);
+
+        if (right != NULL) {
+            /* Same scale as the left page; a page of another size simply
+             * shows at its own size. A failure leaves the left page alone. */
+            viewer->right_surface = render_page_surface(
+                right, kilix_pdf_layout_scale(&viewer->layout),
+                &width, &height);
+            g_object_unref(right);
+        }
+    }
     return true;
 }
 
@@ -325,10 +345,12 @@ static bool compose_frame(pdf_viewer *viewer)
     int width = viewer->layout.frame_width;
     int height = viewer->layout.frame_height;
     int page_width = kilix_pdf_layout_page_width(&viewer->layout);
-    int page_x = (width - page_width) / 2;
+    int page_x = (width - kilix_pdf_layout_spread_width(&viewer->layout)) / 2;
+    int right_x = page_x + page_width + viewer->layout.margin;
     int page_y = viewer->layout.toolbar_height + viewer->layout.margin -
                  viewer->layout.scroll_y;
     char title[192];
+    char pages[48];
     char controls[192];
     int title_length;
     double progress;
@@ -352,6 +374,17 @@ static bool compose_frame(pdf_viewer *viewer)
     cairo_set_source_surface(context, viewer->page_surface,
                              (double)page_x, (double)page_y);
     cairo_paint(context);
+    if (viewer->right_surface != NULL) {
+        cairo_set_source_rgba(context, 0.0, 0.0, 0.0, 0.35);
+        cairo_rectangle(
+            context, (double)(right_x + 5), (double)(page_y + 6),
+            (double)cairo_image_surface_get_width(viewer->right_surface),
+            (double)cairo_image_surface_get_height(viewer->right_surface));
+        cairo_fill(context);
+        cairo_set_source_surface(context, viewer->right_surface,
+                                 (double)right_x, (double)page_y);
+        cairo_paint(context);
+    }
     cairo_restore(context);
 
     cairo_set_source_rgb(context, 0.075, 0.085, 0.105);
@@ -364,17 +397,24 @@ static bool compose_frame(pdf_viewer *viewer)
                     (double)width, 2.0);
     cairo_fill(context);
 
+    if (viewer->right_surface != NULL)
+        (void)snprintf(pages, sizeof pages, "pages %d-%d/%d",
+                       viewer->page_index + 1, viewer->page_index + 2,
+                       viewer->page_count);
+    else
+        (void)snprintf(pages, sizeof pages, "page %d/%d",
+                       viewer->page_index + 1, viewer->page_count);
     title_length = snprintf(
-        title, sizeof title, "Kilix PDF | page %d/%d | %.0f%% | %s",
-        viewer->page_index + 1, viewer->page_count,
+        title, sizeof title, "Kilix PDF | %s | %.0f%% | %s%s", pages,
         kilix_pdf_layout_scale(&viewer->layout) * 100.0,
-        fit_mode_name(viewer->layout.mode));
+        fit_mode_name(viewer->layout.mode),
+        kilix_pdf_layout_columns(&viewer->layout) == 2 ? " | two page" : "");
     if (title_length < 0 || (size_t)title_length >= sizeof title) {
         cairo_destroy(context);
         return false;
     }
     (void)snprintf(controls, sizeof controls,
-                   "j/k scroll | PgUp/PgDn page | +/- zoom | 0/w fit | q quit");
+                   "j/k scroll | PgUp/PgDn page | +/- zoom | 0/w fit | t two page | q quit");
     cairo_select_font_face(context, "Sans", CAIRO_FONT_SLANT_NORMAL,
                            CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(context, 15.0);
@@ -463,6 +503,19 @@ static bool change_fit_mode(pdf_viewer *viewer, kilix_pdf_fit_mode mode,
     return true;
 }
 
+static bool toggle_two_page(pdf_viewer *viewer, bool *full_redraw)
+{
+    viewer->layout.two_page = !viewer->layout.two_page;
+    /* Fit width shows one page; asking for two pages returns to fit page. */
+    if (viewer->layout.two_page &&
+        viewer->layout.mode == KILIX_PDF_FIT_WIDTH)
+        kilix_pdf_layout_set_mode(&viewer->layout, KILIX_PDF_FIT_PAGE);
+    viewer->layout.scroll_y = 0;
+    if (!rasterize_current_page(viewer)) return false;
+    *full_redraw = true;
+    return true;
+}
+
 static bool change_zoom(pdf_viewer *viewer, double factor,
                         bool *full_redraw)
 {
@@ -480,6 +533,10 @@ static bool handle_key(pdf_viewer *viewer, const kittykb_event *event,
 {
     const uint32_t key = event->key;
     const int step = scroll_step(viewer);
+    const int columns = kilix_pdf_layout_columns(&viewer->layout);
+    int last = viewer->page_count - columns;
+
+    if (last < 0) last = 0;
 
     if (event->action == KITTYKB_ACTION_RELEASE) return true;
     if (key == (uint32_t)'q' || key == KITTYKB_KEY_ESCAPE) {
@@ -488,14 +545,22 @@ static bool handle_key(pdf_viewer *viewer, const kittykb_event *event,
     }
     if (key == (uint32_t)'n' || key == (uint32_t)' ' ||
         key == KITTYKB_KEY_PAGE_DOWN || key == KITTYKB_KEY_RIGHT)
-        return change_page(viewer, viewer->page_index + 1, full_redraw);
+        return change_page(viewer,
+                           viewer->page_index + columns > last
+                               ? last > viewer->page_index ? last
+                                                           : viewer->page_index
+                               : viewer->page_index + columns,
+                           full_redraw);
     if (key == (uint32_t)'p' || key == KITTYKB_KEY_PAGE_UP ||
         key == KITTYKB_KEY_LEFT)
-        return change_page(viewer, viewer->page_index - 1, full_redraw);
+        return change_page(viewer,
+                           viewer->page_index - columns < 0
+                               ? 0 : viewer->page_index - columns,
+                           full_redraw);
     if (key == KITTYKB_KEY_HOME)
         return change_page(viewer, 0, full_redraw);
     if (key == KITTYKB_KEY_END)
-        return change_page(viewer, viewer->page_count - 1, full_redraw);
+        return change_page(viewer, last, full_redraw);
     if (key == (uint32_t)'j' || key == KITTYKB_KEY_DOWN) {
         (void)kilix_pdf_layout_scroll(&viewer->layout, step);
         return true;
@@ -512,6 +577,8 @@ static bool handle_key(pdf_viewer *viewer, const kittykb_event *event,
         return change_fit_mode(viewer, KILIX_PDF_FIT_PAGE, full_redraw);
     if (key == (uint32_t)'w')
         return change_fit_mode(viewer, KILIX_PDF_FIT_WIDTH, full_redraw);
+    if (key == (uint32_t)'t')
+        return toggle_two_page(viewer, full_redraw);
     return true;
 }
 
@@ -569,6 +636,8 @@ static void viewer_cleanup(pdf_viewer *viewer)
         cairo_surface_destroy(viewer->frame_surface);
     if (viewer->page_surface != NULL)
         cairo_surface_destroy(viewer->page_surface);
+    if (viewer->right_surface != NULL)
+        cairo_surface_destroy(viewer->right_surface);
     if (viewer->page != NULL) g_object_unref(viewer->page);
     if (viewer->document != NULL) g_object_unref(viewer->document);
     free(viewer->frame_rgba);
@@ -598,7 +667,7 @@ static void save_page(const char *save_path, int page_index)
 }
 
 static int run_interactive(const char *path, int start_page,
-                           const char *save_path)
+                           const char *save_path, bool single_page)
 {
     pdf_viewer viewer = {0};
     kittyts_options options;
@@ -649,6 +718,7 @@ static int run_interactive(const char *path, int start_page,
     height = kittyts_height(&viewer.terminal);
     toolbar = toolbar_height_for(&viewer.terminal, height);
     kilix_pdf_layout_init(&viewer.layout);
+    viewer.layout.two_page = !single_page;
     if (!kilix_pdf_layout_set_viewport(&viewer.layout,
                                        width, height, toolbar) ||
         !ensure_frame_surface(&viewer, width, height) ||
@@ -855,7 +925,7 @@ static void print_usage(FILE *stream)
 {
     (void)fprintf(
         stream,
-        "usage: kilix-pdf-core [--page N] [--save-page FILE] [--] PDF\n"
+        "usage: kilix-pdf-core [--page N] [--save-page FILE] [--single-page] [--] PDF\n"
         "       kilix-pdf-core --render-page PDF OUTPUT.png\n"
         "       kilix-pdf-core --benchmark PDF\n"
         "       kilix-pdf-core --probe\n");
@@ -883,6 +953,7 @@ int main(int argc, char **argv)
     {
         int start_page = 1;
         const char *save_path = NULL;
+        bool single_page = false;
         int index = 1;
 
         while (index < argc && argv[index][0] == '-') {
@@ -900,6 +971,9 @@ int main(int argc, char **argv)
                     value < 1 || value > 1000000) break;
                 start_page = (int)value;
                 index += 2;
+            } else if (strcmp(argv[index], "--single-page") == 0) {
+                single_page = true;
+                index++;
             } else if (strcmp(argv[index], "--save-page") == 0 &&
                        index + 1 < argc && argv[index + 1][0] != '\0') {
                 save_path = argv[index + 1];
@@ -910,7 +984,8 @@ int main(int argc, char **argv)
         }
         if (index == argc - 1 && (argv[index][0] != '-' ||
                                   strcmp(argv[index - 1], "--") == 0))
-            return run_interactive(argv[index], start_page, save_path);
+            return run_interactive(argv[index], start_page, save_path,
+                                   single_page);
     }
     print_usage(stderr);
     return EX_USAGE;

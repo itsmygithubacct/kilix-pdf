@@ -34,6 +34,14 @@ void kilix_pdf_layout_init(kilix_pdf_layout *layout)
     layout->custom_scale = 1.0;
     layout->margin = DEFAULT_MARGIN;
     layout->mode = KILIX_PDF_FIT_PAGE;
+    layout->two_page = true;
+}
+
+/* Pages shown side by side: two unless turned off or fitting the width. */
+int kilix_pdf_layout_columns(const kilix_pdf_layout *layout)
+{
+    if (layout == NULL) return 1;
+    return layout->two_page && layout->mode != KILIX_PDF_FIT_WIDTH ? 2 : 1;
 }
 
 bool kilix_pdf_layout_set_viewport(kilix_pdf_layout *layout,
@@ -88,7 +96,16 @@ double kilix_pdf_layout_scale(const kilix_pdf_layout *layout)
         content_width = MIN_CONTENT_PIXELS;
     if (content_height < MIN_CONTENT_PIXELS)
         content_height = MIN_CONTENT_PIXELS;
-    width_scale = (double)content_width / layout->page_width_points;
+    {
+        /* A spread is the pages plus one margin-wide gap between them. */
+        const int columns = kilix_pdf_layout_columns(layout);
+
+        content_width -= (columns - 1) * layout->margin;
+        if (content_width < MIN_CONTENT_PIXELS)
+            content_width = MIN_CONTENT_PIXELS;
+        width_scale = (double)content_width /
+                      ((double)columns * layout->page_width_points);
+    }
     height_scale = (double)content_height / layout->page_height_points;
     if (layout->mode == KILIX_PDF_FIT_WIDTH)
         return clamp_scale(width_scale);
@@ -103,6 +120,17 @@ int kilix_pdf_layout_page_width(const kilix_pdf_layout *layout)
     return layout == NULL ? 0 :
            rounded_pixels(layout->page_width_points,
                           kilix_pdf_layout_scale(layout));
+}
+
+int kilix_pdf_layout_spread_width(const kilix_pdf_layout *layout)
+{
+    const int columns = kilix_pdf_layout_columns(layout);
+    const int page_width = kilix_pdf_layout_page_width(layout);
+
+    if (page_width <= 0) return 0;
+    if (columns == 1) return page_width;
+    if (page_width > (INT_MAX - layout->margin) / 2) return 0;
+    return 2 * page_width + layout->margin;
 }
 
 int kilix_pdf_layout_page_height(const kilix_pdf_layout *layout)

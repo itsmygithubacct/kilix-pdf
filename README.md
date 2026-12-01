@@ -23,6 +23,8 @@ Evince's file chooser.
 
 - Opens one PDF in the terminal: page navigation, zoom, fit page, fit width,
   mouse-wheel scrolling and resize handling.
+- Shows two pages side by side by default. Fit width always shows one page;
+  `t` switches the spread off and on, and `--single-page` starts with it off.
 - Rasterizes each page once on the CPU with Poppler and Cairo and reuses that
   surface while you scroll.
 - Sends small vertical scrolls as retained-image moves, so Kilix Kitty patches
@@ -67,8 +69,10 @@ and the rasterizer and composition paths.
 ## Controls
 
 - `j`, `k`, Up, Down, or the mouse wheel scroll the rendered page.
-- Page Up/Down, Left/Right, `p`, `n`, or Space change pages.
-- `+` and `-` zoom; `0` fits the page and `w` fits its width.
+- Page Up/Down, Left/Right, `p`, `n`, or Space change pages (two at a time
+  when two pages are showing).
+- `+` and `-` zoom; `0` fits the page and `w` fits its width (one page).
+- `t` turns the two-page spread off or on.
 - Home/End jump to the first/last page. `q` or Escape exits.
 
 ## Opening at a page and resuming
