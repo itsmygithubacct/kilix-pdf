@@ -75,7 +75,21 @@ set -e
 test "$status" -eq 7
 test "$(sed -n '1p' "$trace")" = core-unavailable
 test "$(sed -n '3p' "$trace")" = evince
-test "$(sed -n '4p' "$trace")" = fallback.pdf
+test "$(sed -n '4p' "$trace")" = --
+test "$(sed -n '5p' "$trace")" = fallback.pdf
+
+: >"$trace"
+set +e
+"$wrapper" --page 4 --save-page "$temporary/page" -- resume.pdf
+status=$?
+set -e
+test "$status" -eq 7
+test "$(sed -n '2p' "$trace")" = --page
+test "$(sed -n '6p' "$trace")" = --
+test "$(sed -n '8p' "$trace")" = evince
+test "$(sed -n '9p' "$trace")" = --page-label=4
+test "$(sed -n '11p' "$trace")" = resume.pdf
+test ! -e "$temporary/page"
 
 : >"$trace"
 set +e
@@ -94,6 +108,6 @@ status=$?
 set -e
 test "$status" -eq 7
 test "$(sed -n '1p' "$trace")" = evince
-test "$(sed -n '2p' "$trace")" = missing-core.pdf
+test "$(sed -n '3p' "$trace")" = missing-core.pdf
 
-printf '%s\n' '7 wrapper tests passed'
+printf '%s\n' '8 wrapper tests passed'

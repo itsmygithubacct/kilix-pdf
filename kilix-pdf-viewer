@@ -47,4 +47,20 @@ if [ ! -x "$evince" ]; then
         exit 69
     fi
 fi
-exec "$evince" "$@"
+# Evince knows the page option by another name and has no --save-page.
+page=
+path=
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        --page) page=${2-}; shift 2 2>/dev/null || shift ;;
+        --save-page) shift 2 2>/dev/null || shift ;;
+        --) shift; path=${1-}; break ;;
+        *) path=$1; shift ;;
+    esac
+done
+if [ -n "$page" ] && [ -n "$path" ]; then
+    exec "$evince" "--page-label=$page" -- "$path"
+elif [ -n "$path" ]; then
+    exec "$evince" -- "$path"
+fi
+exec "$evince"

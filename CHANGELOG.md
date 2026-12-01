@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `--page N` opens a document on page N; `--save-page PATH` records the page
+  you quit on, for libraries that resume reading. The Evince fallback opens
+  at the same page.
+
 ## 0.1.0
 
 - Add a Poppler/Cairo terminal-native PDF viewer with page caching, navigation,

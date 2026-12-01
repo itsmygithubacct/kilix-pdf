@@ -71,6 +71,14 @@ and the rasterizer and composition paths.
 - `+` and `-` zoom; `0` fits the page and `w` fits its width.
 - Home/End jump to the first/last page. `q` or Escape exits.
 
+## Opening at a page and resuming
+
+`kilix-pdf-viewer --page N FILE.pdf` opens on page N (clamped to the
+document). `--save-page PATH` writes the page you were on, as a 1-based
+number, when you quit, so a library can reopen the book where you stopped.
+The file is replaced atomically and only after a clean exit. The Evince
+fallback opens at the same page (`--page-label`) and ignores `--save-page`.
+
 ## Rendering and fallbacks
 
 Poppler interprets PDF content and Cairo rasterizes the current page on the

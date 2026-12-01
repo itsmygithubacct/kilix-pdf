@@ -574,7 +574,31 @@ static void viewer_cleanup(pdf_viewer *viewer)
     free(viewer->frame_rgba);
 }
 
-static int run_interactive(const char *path)
+/* Record the page the reader stopped on (1-based) so a library can resume
+ * there. Written to a sibling temporary file and renamed into place, so a
+ * reader never sees a partial number. */
+static void save_page(const char *save_path, int page_index)
+{
+    char temporary[4096];
+    FILE *stream;
+    int length;
+
+    if (save_path == NULL) return;
+    length = snprintf(temporary, sizeof temporary, "%s.tmp", save_path);
+    if (length < 0 || (size_t)length >= sizeof temporary) return;
+    stream = fopen(temporary, "w");
+    if (stream == NULL) return;
+    if (fprintf(stream, "%d\n", page_index + 1) < 0) {
+        (void)fclose(stream);
+        (void)remove(temporary);
+        return;
+    }
+    if (fclose(stream) != 0 || rename(temporary, save_path) != 0)
+        (void)remove(temporary);
+}
+
+static int run_interactive(const char *path, int start_page,
+                           const char *save_path)
 {
     pdf_viewer viewer = {0};
     kittyts_options options;
@@ -628,7 +652,11 @@ static int run_interactive(const char *path)
     if (!kilix_pdf_layout_set_viewport(&viewer.layout,
                                        width, height, toolbar) ||
         !ensure_frame_surface(&viewer, width, height) ||
-        !select_page(&viewer, 0) || !present_full(&viewer)) {
+        !select_page(&viewer,
+                     start_page < 1 ? 0
+                     : start_page > viewer.page_count ? viewer.page_count - 1
+                                                       : start_page - 1) ||
+        !present_full(&viewer)) {
         (void)fputs("kilix-pdf: initial render failed\n", stderr);
         viewer_cleanup(&viewer);
         return EX_SOFTWARE;
@@ -704,6 +732,7 @@ static int run_interactive(const char *path)
         }
         if (ready > 0 && (descriptor.revents & POLLHUP) != 0) break;
     }
+    if (result == EX_OK) save_page(save_path, viewer.page_index);
     viewer_cleanup(&viewer);
     return result;
 }
@@ -826,7 +855,7 @@ static void print_usage(FILE *stream)
 {
     (void)fprintf(
         stream,
-        "usage: kilix-pdf-core PDF\n"
+        "usage: kilix-pdf-core [--page N] [--save-page FILE] [--] PDF\n"
         "       kilix-pdf-core --render-page PDF OUTPUT.png\n"
         "       kilix-pdf-core --benchmark PDF\n"
         "       kilix-pdf-core --probe\n");
@@ -851,9 +880,38 @@ int main(int argc, char **argv)
         return render_png(argv[2], argv[3]);
     if (argc == 3 && strcmp(argv[1], "--benchmark") == 0)
         return benchmark_render(argv[2]);
-    if (argc == 3 && strcmp(argv[1], "--") == 0)
-        return run_interactive(argv[2]);
-    if (argc == 2 && argv[1][0] != '-') return run_interactive(argv[1]);
+    {
+        int start_page = 1;
+        const char *save_path = NULL;
+        int index = 1;
+
+        while (index < argc && argv[index][0] == '-') {
+            if (strcmp(argv[index], "--") == 0) {
+                index++;
+                break;
+            }
+            if (strcmp(argv[index], "--page") == 0 && index + 1 < argc) {
+                char *end = NULL;
+                long value;
+
+                errno = 0;
+                value = strtol(argv[index + 1], &end, 10);
+                if (errno != 0 || end == argv[index + 1] || *end != '\0' ||
+                    value < 1 || value > 1000000) break;
+                start_page = (int)value;
+                index += 2;
+            } else if (strcmp(argv[index], "--save-page") == 0 &&
+                       index + 1 < argc && argv[index + 1][0] != '\0') {
+                save_path = argv[index + 1];
+                index += 2;
+            } else {
+                break;
+            }
+        }
+        if (index == argc - 1 && (argv[index][0] != '-' ||
+                                  strcmp(argv[index - 1], "--") == 0))
+            return run_interactive(argv[index], start_page, save_path);
+    }
     print_usage(stderr);
     return EX_USAGE;
 }

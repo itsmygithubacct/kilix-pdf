@@ -70,6 +70,43 @@ def read_until(master: int, process: subprocess.Popen[bytes], predicate) -> byte
     )
 
 
+def check_page_options() -> None:
+    """--page opens on that page (clamped); --save-page records the last page."""
+    import tempfile
+
+    for bad in (["--page", "0", str(PDF)], ["--page", "x", str(PDF)], ["--page"],
+                ["--save-page", "", str(PDF)], ["--bogus", str(PDF)]):
+        result = subprocess.run([str(CORE), *bad], capture_output=True, timeout=10)
+        if result.returncode != 64:
+            raise AssertionError(f"{bad} was accepted (status {result.returncode})")
+    with tempfile.TemporaryDirectory() as scratch:
+        pages = Path(scratch, "three.pdf")
+        subprocess.run(["pdfunite", str(PDF), str(PDF), str(PDF), str(pages)], check=True)
+        for start, keys, expected in ((2, b"", "2"), (9, b"", "3"), (1, b"n", "2")):
+            saved = Path(scratch, "page")
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 640, 480))
+            environment = {**os.environ, "KILIX_PDF_TEST_TERMINAL": "1", "KILIX_PDF_READINESS": "1"}
+            process = subprocess.Popen(
+                [str(CORE), "--page", str(start), "--save-page", str(saved), "--", str(pages)],
+                stdin=slave, stdout=slave, stderr=slave, close_fds=True, env=environment)
+            os.close(slave)
+            try:
+                read_until(master, process, lambda data: READY in data)
+                if keys:
+                    os.write(master, keys)
+                    read_until(master, process, lambda data: SYNC_END in data)
+                os.write(master, b"q")
+                if process.wait(timeout=5.0) != 0:
+                    raise AssertionError("viewer failed")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                os.close(master)
+            if saved.read_text().strip() != expected:
+                raise AssertionError(f"--page {start} then {keys!r} saved {saved.read_text()!r}")
+
+
 def run_viewer(kilix_rendering: bool) -> None:
     master, slave = pty.openpty()
     process: subprocess.Popen[bytes] | None = None
@@ -206,12 +243,13 @@ def run_viewer(kilix_rendering: bool) -> None:
 def main() -> int:
     run_viewer(kilix_rendering=True)
     run_viewer(kilix_rendering=False)
+    check_page_options()
     failed = subprocess.run([str(CORE), str(ROOT / 'tests/absent.pdf')],
                             capture_output=True, timeout=5,
                             env=dict(os.environ, KILIX_PDF_READINESS='1'))
     if failed.returncode == 0 or READY in failed.stdout:
         raise AssertionError('a document-open failure announced readiness')
-    print("retained-scroll and standard-terminal fallback protocols passed")
+    print("retained-scroll, standard-terminal fallback and page-option protocols passed")
     return 0
 
 
